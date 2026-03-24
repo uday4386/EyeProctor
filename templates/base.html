@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>{% block title %}EYEPROCTOR — Online Proctoring System{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+  <div class="scan-line"></div>
+
+  <nav class="navbar">
+    <a href="/" class="nav-brand" style="text-decoration:none;">
+      <i class="fas fa-eye brand-icon"></i>
+      <div class="brand-text">EYE<span class="accent">PROCTOR</span></div>
+    </a>
+    <div class="nav-links">
+      <a href="{{ url_for('index') }}" class="nav-link">Home</a>
+      <a href="{{ url_for('register') }}" class="nav-link">Register</a>
+      <a href="{{ url_for('student_login') }}" class="nav-link">Student Login</a>
+      <a href="{{ url_for('admin_login') }}" class="nav-link">Admin</a>
+    </div>
+  </nav>
+
+  <main class="main-content">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <span class="mono">EYEPROCTOR v1.0 &nbsp;|&nbsp; Computer Vision Proctoring System &nbsp;|&nbsp; Powered by OpenCV + Flask</span>
+  </footer>
+
+  {% block extra_js %}{% endblock %}
+</body>
+</html>

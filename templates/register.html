@@ -1,0 +1,143 @@
+{% extends 'base.html' %}
+{% block title %}Register — EYEPROCTOR{% endblock %}
+
+{% block content %}
+<div style="max-width:820px;margin:2rem auto;">
+  <div style="font-family:var(--font-mono);font-size:0.72rem;letter-spacing:3px;color:var(--text-dim);text-transform:uppercase;margin-bottom:0.5rem;">
+    ⬡ Student Enrollment
+  </div>
+  <h2 style="font-family:var(--font-mono);font-size:1.5rem;letter-spacing:3px;text-transform:uppercase;margin-bottom:2rem;">
+    REGISTER <span class="accent">STUDENT</span>
+  </h2>
+
+  <div class="grid-2">
+    <!-- Camera Capture -->
+    <div class="card">
+      <div class="card-title">📷 Face Capture</div>
+      <div class="webcam-container" style="max-width:100%;">
+        <video id="video" autoplay muted playsinline></video>
+        <canvas id="snapshot" style="display:none;position:absolute;top:0;left:0;"></canvas>
+        <div class="webcam-overlay">
+          <div class="webcam-corner corner-tl"></div>
+          <div class="webcam-corner corner-tr"></div>
+          <div class="webcam-corner corner-bl"></div>
+          <div class="webcam-corner corner-br"></div>
+        </div>
+      </div>
+      <div style="margin-top:1rem;display:flex;gap:0.75rem;">
+        <button class="btn btn-outline" id="startCam">Start Camera</button>
+        <button class="btn btn-primary" id="captureBtn" disabled>Capture Face</button>
+      </div>
+      <div id="preview" style="margin-top:1rem;display:none;">
+        <img id="previewImg" style="width:100%;border-radius:4px;border:1px solid var(--accent2);" />
+        <div class="badge badge-ok mt-1">✓ Face captured</div>
+      </div>
+    </div>
+
+    <!-- Form -->
+    <div class="card">
+      <div class="card-title">📋 Student Details</div>
+      <div class="form-group">
+        <label class="form-label">Student ID</label>
+        <input type="text" id="studentId" class="form-input" placeholder="e.g. STU001" />
+      </div>
+      <div class="form-group">
+        <label class="form-label">Full Name</label>
+        <input type="text" id="studentName" class="form-input" placeholder="e.g. John Smith" />
+      </div>
+
+      <div id="alertBox" style="display:none;" class="alert"></div>
+
+      <button class="btn btn-success mt-2" id="registerBtn" style="width:100%;" disabled>
+        ⬡ Register Student
+      </button>
+
+      <div style="margin-top:1.5rem;padding-top:1rem;border-top:1px solid var(--border);">
+        <div style="font-family:var(--font-mono);font-size:0.7rem;letter-spacing:2px;color:var(--text-dim);text-transform:uppercase;margin-bottom:0.75rem;">Instructions</div>
+        <ul style="font-size:0.82rem;color:var(--text-dim);line-height:2;list-style:none;">
+          <li>→ Look directly at the camera</li>
+          <li>→ Ensure good lighting on your face</li>
+          <li>→ Only one person in the frame</li>
+          <li>→ Remove glasses if possible</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const video      = document.getElementById('video');
+  const snapshot   = document.getElementById('snapshot');
+  const startBtn   = document.getElementById('startCam');
+  const captureBtn = document.getElementById('captureBtn');
+  const registerBtn= document.getElementById('registerBtn');
+  const preview    = document.getElementById('preview');
+  const previewImg = document.getElementById('previewImg');
+  const alertBox   = document.getElementById('alertBox');
+  let capturedImage = null;
+
+  startBtn.addEventListener('click', async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      video.srcObject = stream;
+      captureBtn.disabled = false;
+      startBtn.textContent = 'Camera On';
+      startBtn.style.borderColor = 'var(--accent2)';
+      startBtn.style.color = 'var(--accent2)';
+    } catch(e) {
+      showAlert('Camera access denied: ' + e.message, 'danger');
+    }
+  });
+
+  captureBtn.addEventListener('click', () => {
+    snapshot.width  = video.videoWidth;
+    snapshot.height = video.videoHeight;
+    snapshot.getContext('2d').drawImage(video, 0, 0);
+    capturedImage = snapshot.toDataURL('image/jpeg', 0.9);
+    previewImg.src = capturedImage;
+    preview.style.display = 'block';
+    registerBtn.disabled = false;
+    captureBtn.textContent = 'Retake';
+  });
+
+  registerBtn.addEventListener('click', async () => {
+    const sid  = document.getElementById('studentId').value.trim();
+    const name = document.getElementById('studentName').value.trim();
+    if (!sid || !name) { showAlert('Please fill in all fields.', 'danger'); return; }
+    if (!capturedImage){ showAlert('Please capture your face first.', 'danger'); return; }
+
+    registerBtn.disabled = true;
+    registerBtn.textContent = 'Registering...';
+
+    try {
+      const res  = await fetch('/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ student_id: sid, student_name: name, image: capturedImage })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showAlert(data.message, 'success');
+        registerBtn.textContent = '✓ Registered!';
+        setTimeout(() => { window.location.href = '/student_login'; }, 2000);
+      } else {
+        showAlert(data.message, 'danger');
+        registerBtn.disabled = false;
+        registerBtn.textContent = '⬡ Register Student';
+      }
+    } catch(e) {
+      showAlert('Server error: ' + e.message, 'danger');
+      registerBtn.disabled = false;
+      registerBtn.textContent = '⬡ Register Student';
+    }
+  });
+
+  function showAlert(msg, type) {
+    alertBox.className = `alert alert-${type}`;
+    alertBox.textContent = msg;
+    alertBox.style.display = 'block';
+  }
+</script>
+{% endblock %}

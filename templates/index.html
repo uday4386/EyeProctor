@@ -1,0 +1,56 @@
+{% extends 'base.html' %}
+{% block title %}EYEPROCTOR — Online Exam Proctoring System{% endblock %}
+
+{% block content %}
+<div class="hero">
+  <div style="font-family:var(--font-mono);font-size:0.75rem;letter-spacing:4px;color:var(--accent);text-transform:uppercase;margin-bottom:1rem;">
+    👁️ Online Exam Proctoring System
+  </div>
+  <h1 class="hero-title">
+    EYE<span style="color:var(--accent)">PROCTOR</span><br>
+    <span style="font-size:0.5em;letter-spacing:8px;color:var(--text-dim)">Advanced Digital Proctoring</span>
+  </h1>
+  <p class="hero-subtitle">
+    Real-time exam integrity monitoring using 6 computer vision algorithms.
+    Face detection, gaze tracking, object detection and more — all automated.
+  </p>
+  <div class="hero-actions">
+    <a href="{{ url_for('register') }}" class="btn btn-primary">Register Student</a>
+    <a href="{{ url_for('student_login') }}" class="btn btn-outline">Take Exam</a>
+    <a href="{{ url_for('admin_login') }}" class="btn btn-outline" style="border-color:var(--text-dim);color:var(--text-dim);">Admin Panel</a>
+  </div>
+
+  <div class="feature-grid">
+    <div class="feature-card">
+      <div class="feature-icon">👤</div>
+      <div class="feature-title">Face Detection</div>
+      <div class="feature-desc">Detects if a face is present in the webcam frame. Flags absence immediately.</div>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">🔍</div>
+      <div class="feature-title">Face Recognition</div>
+      <div class="feature-desc">Verifies the exam-taker is the same registered student using LBPH model.</div>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">👁️</div>
+      <div class="feature-title">Eye Gaze Tracking</div>
+      <div class="feature-desc">Monitors gaze direction — flags if student looks away from screen.</div>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">👥</div>
+      <div class="feature-title">Multiple Person Detection</div>
+      <div class="feature-desc">Detects if more than one person is present in the frame using HOG+SVM.</div>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">📱</div>
+      <div class="feature-title">Object Detection</div>
+      <div class="feature-desc">Identifies unauthorized items: phone, book, extra screen, laptop.</div>
+    </div>
+    <div class="feature-card">
+      <div class="feature-icon">💬</div>
+      <div class="feature-title">Mouth Movement</div>
+      <div class="feature-desc">Detects speaking/whispering using Mouth Aspect Ratio (MAR) analysis.</div>
+    </div>
+  </div>
+</div>
+{% endblock %}

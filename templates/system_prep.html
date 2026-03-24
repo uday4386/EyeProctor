@@ -1,0 +1,101 @@
+{% extends 'base.html' %}
+{% block title %}System Preparation — EYEPROCTOR{% endblock %}
+
+{% block content %}
+<div class="hero" style="min-height: auto; padding-top: 2rem;">
+    <h3 class="hero-title" style="font-size: 2.5rem;">EYEPROCTOR System Prep</h3>
+    <p class="hero-subtitle" style="margin-bottom: 2rem;">Step 3 of 3: Initialize screen monitoring and enforce secure environment rules.</p>
+</div>
+
+<div style="max-width: 800px; margin: 0 auto; padding: 0 1rem 4rem 1rem;">
+    <div class="card">
+        <div class="card-title">🖥️ MONITORING INITIALIZATION</div>
+        
+        <div style="margin-bottom: 2.5rem;">
+            <label class="form-label">Integrity Notice</label>
+            <div style="color: var(--text-dim); font-size: 0.9rem; line-height: 1.7;">
+                • When prompted, select <span style="color:var(--accent);">"Entire Screen"</span> for sharing.<br>
+                • Do not minimize the browser or switch tabs during the exam.<br>
+                • Fullscreen mode will be automatically enforced upon start.
+            </div>
+        </div>
+
+        <div class="grid-2" style="gap: 2rem;">
+            <!-- Screen Share -->
+            <div style="flex: 1;">
+                <label class="form-label" style="margin-bottom: 1rem;">Screen Stream</label>
+                <div id="screenRect" style="width: 100%; aspect-ratio: 16/9; background: #000; border: 1px solid var(--border); border-radius: 6px; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative;">
+                    <video id="screenPreview" autoplay playsinline muted style="width: 100%; height: 100%; object-fit: contain;"></video>
+                    <div id="screenPlaceholder" style="color: var(--text-dim); font-size: 0.7rem; font-family: var(--font-mono); text-align: center;">
+                        [ PREVIEW UNAVAILABLE ]<br>GRANT PERMISSION BELOW
+                    </div>
+                </div>
+            </div>
+
+            <!-- Controls -->
+            <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 1.5rem;">
+                <button id="shareBtn" class="btn btn-outline" style="width: 100%; padding: 1rem;">
+                    <span>🖥️ Share Entire Screen</span>
+                </button>
+                
+                <div id="readyIndicator" style="display:none; transition: all 0.5s;">
+                    <div class="alert alert-success" style="padding: 1rem; font-size: 0.8rem; text-align: center;">
+                        ✓ SCREEN HANDSHAKE OK
+                    </div>
+                    <button id="startExamBtn" class="btn btn-primary" style="width: 100%; padding: 1.2rem; font-size: 1.1rem; box-shadow: 0 0 30px rgba(0,255,136,0.2);">
+                        ENTER EXAM ENVIRONMENT ➔
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+#screenPreview { display: none; }
+</style>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const shareBtn = document.getElementById('shareBtn');
+    const startExamBtn = document.getElementById('startExamBtn');
+    const screenPreview = document.getElementById('screenPreview');
+    const screenPlaceholder = document.getElementById('screenPlaceholder');
+    const readyIndicator = document.getElementById('readyIndicator');
+
+    let screenStream = null;
+
+    shareBtn.addEventListener('click', async () => {
+        try {
+            screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+            screenPreview.srcObject = screenStream;
+            screenPreview.style.display = 'block';
+            screenPlaceholder.style.display = 'none';
+            shareBtn.style.display = 'none';
+            readyIndicator.style.display = 'block';
+            
+            // Stop tracks if user stops sharing manually
+            screenStream.getVideoTracks()[0].onended = () => {
+                location.reload();
+            };
+        } catch (e) {
+            alert("Screen sharing is mandatory for the proctored exam.");
+        }
+    });
+
+    startExamBtn.addEventListener('click', async () => {
+        try {
+            await fetch('/api/system_ready', { method: 'POST' });
+            // Attempt to enter fullscreen immediately
+            try {
+                if (document.documentElement.requestFullscreen) {
+                    await document.documentElement.requestFullscreen();
+                }
+            } catch(e) { console.log("Fullscreen request failed", e); }
+            
+            window.location.href = '/exam';
+        } catch(e) { alert('Error initializing session'); }
+    });
+</script>
+{% endblock %}

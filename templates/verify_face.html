@@ -1,0 +1,123 @@
+{% extends 'base.html' %}
+{% block title %}Identity Verification — EYEPROCTOR{% endblock %}
+
+{% block content %}
+<div class="hero" style="min-height: auto; padding-top: 2rem;">
+    <h3 class="hero-title" style="font-size: 2.5rem;">EYEPROCTOR Identification</h3>
+    <p class="hero-subtitle" style="margin-bottom: 2rem;">Step 1 of 3: We need to confirm that the candidate present matches the registered profile.</p>
+</div>
+
+<div style="max-width: 900px; margin: 0 auto; padding: 0 1rem 4rem 1rem;">
+    <div class="grid-2">
+        <!-- Profile info -->
+        <div class="card" style="display: flex; flex-direction: column; justify-content: center;">
+            <div class="card-title">📜 CANDIDATE DATA</div>
+            <div style="margin-bottom: 1.5rem;">
+                <label class="form-label">Student ID</label>
+                <div style="font-family: var(--font-mono); font-size: 1.25rem; color: var(--accent);">{{ student_id }}</div>
+            </div>
+            <div style="margin-bottom: 2rem;">
+                <label class="form-label">Security Protocol</label>
+                <div style="color: var(--text-dim); font-size: 0.9rem; line-height: 1.6;">
+                    • Position your face in center frame.<br>
+                    • Ensure even lighting (no backlighting).<br>
+                    • Remove heavy eyewear or masks.
+                </div>
+            </div>
+            <div id="statusAlert" style="display:none; margin-top: 1rem;"></div>
+        </div>
+
+        <!-- Camera Section -->
+        <div class="card" style="padding: 1.5rem;">
+            <div class="card-title">👁️ OPTICAL SCANNER</div>
+            <div class="webcam-container" style="max-width: 100%; border-color: var(--border);">
+                <video id="video" autoplay playsinline muted style="width:100%"></video>
+                <canvas id="canvas" style="display:none;"></canvas>
+                <div id="scanLine" style="position:absolute; top:0; left:0; width:100%; height:2px; background:var(--accent); display:none; opacity:0.6; box-shadow:0 0 10px var(--accent);"></div>
+                
+                <div class="webcam-overlay">
+                    <div class="webcam-corner corner-tl"></div>
+                    <div class="webcam-corner corner-tr"></div>
+                    <div class="webcam-corner corner-bl"></div>
+                    <div class="webcam-corner corner-br"></div>
+                </div>
+            </div>
+
+            <div style="margin-top: 1.5rem; display: flex; flex-direction: column; gap: 1rem;">
+                <button id="startCamBtn" class="btn btn-primary" style="width: 100%;">
+                    <span>▶ Initialize Camera</span>
+                </button>
+                <button id="verifyBtn" class="btn btn-success" style="width: 100%; display:none;">
+                    <span>🔍 Verify My Identity</span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+#scanLine { animation: scanVertical 2s linear infinite; }
+@keyframes scanVertical { 0% { top: 0; } 100% { top: 100%; } }
+</style>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const startCamBtn = document.getElementById('startCamBtn');
+    const verifyBtn = document.getElementById('verifyBtn');
+    const statusAlert = document.getElementById('statusAlert');
+    const scanLine = document.getElementById('scanLine');
+
+    let stream = null;
+
+    startCamBtn.addEventListener('click', async () => {
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+            video.srcObject = stream;
+            startCamBtn.style.display = 'none';
+            verifyBtn.style.display = 'flex';
+            scanLine.style.display = 'block';
+        } catch (e) {
+            alert("Camera access denied. Please check your browser permissions.");
+        }
+    });
+
+    verifyBtn.addEventListener('click', async () => {
+        verifyBtn.disabled = true;
+        verifyBtn.innerHTML = '<span>⌛ ANALYSING...</span>';
+        
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext('2d').drawImage(video, 0, 0);
+        const imageData = canvas.toDataURL('image/jpeg');
+
+        try {
+            const res = await fetch('/api/verify_face', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ image: imageData })
+            });
+            const data = await res.json();
+
+            if (data.success) {
+                statusAlert.style.display = 'block';
+                statusAlert.className = 'alert alert-success';
+                statusAlert.innerHTML = '✅ IDENTITY MATCHED. ACCESS GRANTED.';
+                setTimeout(() => { window.location.href = '/mobile_setup'; }, 1500);
+            } else {
+                statusAlert.style.display = 'block';
+                statusAlert.className = 'alert alert-danger';
+                statusAlert.innerHTML = '❌ ' + data.message;
+                verifyBtn.disabled = false;
+                verifyBtn.innerHTML = '<span>🔍 RETRY VERIFICATION</span>';
+            }
+        } catch (e) {
+            alert("Server connection lost. Please try again.");
+            verifyBtn.disabled = false;
+            verifyBtn.innerHTML = '<span>🔍 VERIFY MY IDENTITY</span>';
+        }
+    });
+</script>
+{% endblock %}

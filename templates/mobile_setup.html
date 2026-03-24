@@ -1,0 +1,174 @@
+{% extends 'base.html' %}
+{% block title %}Secondary Camera Setup — EYEPROCTOR{% endblock %}
+
+{% block content %}
+<div class="hero" style="min-height: auto; padding-top: 2rem;">
+    <h3 class="hero-title" style="font-size: 2.5rem;">EYEPROCTOR Mobile Link</h3>
+    <p class="hero-subtitle" style="margin-bottom: 2rem;">Step 2 of 3: Connect your phone as a secondary vantage point to ensure a secure environment.</p>
+</div>
+
+<div style="max-width: 1000px; margin: 0 auto; padding: 0 1rem 4rem 1rem;">
+    <div class="grid-2" style="grid-template-columns: 1fr 1.2fr;">
+        <!-- Left: QR Code & Instructions -->
+        <div class="card">
+            <div class="card-title">📲 SCAN TO CONNECT</div>
+            <div style="text-align: center; background: white; padding: 1.5rem; border-radius: 12px; width: fit-content; margin: 0 auto 2rem auto; box-shadow: 0 0 30px rgba(0,229,255,0.2);">
+                <div id="qrcode"></div>
+            </div>
+            
+            <div style="margin-top: 2rem;">
+                <label class="form-label">Setup Instructions</label>
+                <div style="color: var(--text-dim); font-size: 0.85rem; line-height: 1.7;">
+                    1. Use your phone's default camera app.<br>
+                    2. Visit the link and <span style="color:var(--accent);">accept the security warning</span> (Advanced -> Proceed).<br>
+                    3. Turn your phone horizontally (Landscape).<br>
+                    4. Position it 2-3 feet away, facing your side profile.
+                </div>
+            </div>
+
+            <!-- Diagnostic Logs -->
+            <div class="card-title" style="margin-top: 2.5rem; font-size: 0.65rem;">📡 SIGNALING STATUS</div>
+            <div id="signalingLogs" style="font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-dim); height: 80px; overflow-y: auto; background: rgba(0,0,0,0.3); padding: 0.5rem; border: 1px solid var(--border); border-radius: 4px;">
+                <div>[System] Initializing handshake layer...</div>
+            </div>
+        </div>
+
+        <!-- Right: Preview & Proceed -->
+        <div class="card" style="padding: 1.5rem;">
+            <div class="card-title">📡 LIVE RELAY FEED</div>
+            <div class="video-container" style="aspect-ratio: 16/9; background: #000; border-color: var(--border);">
+                <video id="secVideo" autoplay playsinline muted style="width: 100%; height: 100%; object-fit: cover;"></video>
+                
+                <div id="loadingOverlay" style="position:absolute; inset:0; background:rgba(5,10,15,0.8); display:flex; align-items:center; justify-content:center; flex-direction:column; gap:1rem;">
+                    <div style="width:40px; height:40px; border:3px solid var(--accent); border-top-color:transparent; border-radius:50%; animation: spin 1s linear infinite;"></div>
+                    <span style="font-size:0.8rem; color:var(--text-dim); letter-spacing: 1px;">WAITING FOR MOBILE...</span>
+                </div>
+
+                <div id="connStatus" style="position:absolute; top:15px; right:15px; background:rgba(0,0,0,0.7); padding:6px 12px; border-radius:20px; font-size:0.75rem; color:var(--danger); font-weight:700; border:1px solid currentColor; font-family:var(--font-mono);">
+                    ● DISCONNECTED
+                </div>
+            </div>
+
+            <div id="nextStepDiv" style="margin-top: 2rem; display: none; animation: fadeIn 0.5s ease;">
+                <div class="alert alert-success" style="padding: 1rem; text-align: center; margin-bottom: 1.5rem;">
+                    <span style="letter-spacing: 1px;">✓ SECONDARY CAMERA LINK ESTABLISHED</span>
+                </div>
+                <button id="nextBtn" class="btn btn-success" style="width: 100%; padding: 1.2rem; font-size: 1rem;">
+                    NEXT: SYSTEM PREPARATION ➔
+                </button>
+            </div>
+            
+            <p id="statusDesc" style="font-size: 0.8rem; margin-top: 1rem; text-align: center; color: var(--text-dim);">
+                Relay status will update in real-time.
+            </p>
+        </div>
+    </div>
+</div>
+
+<style>
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes fadeIn { from{opacity:0; transform:translateY(10px)} to{opacity:1; transform:translateY(0)} }
+</style>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+    const STUDENT_ID = "{{ student_id }}";
+    const LOCAL_IP = "{{ local_ip }}";
+    const use_ssl = "{{ use_ssl }}" === "True";
+    const logContainer = document.getElementById('signalingLogs');
+
+    function addLog(msg) {
+        const div = document.createElement('div');
+        div.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+        logContainer.appendChild(div);
+        logContainer.scrollTop = logContainer.scrollHeight;
+    }
+
+    // Generate QR Code
+    const protocol = use_ssl ? 'https' : 'http';
+    const port = window.location.port ? ':' + window.location.port : '';
+    const localUrl = `${protocol}://${LOCAL_IP}${port}/mobile_cam/${STUDENT_ID}`;
+    addLog(`Local URL generated: ${localUrl}`);
+
+    new QRCode(document.getElementById("qrcode"), { 
+        text: localUrl, width: 220, height: 220
+    });
+
+    const secVideo = document.getElementById('secVideo');
+    const connStatus = document.getElementById('connStatus');
+    const statusDesc = document.getElementById('statusDesc');
+    const nextStepDiv = document.getElementById('nextStepDiv');
+    const nextBtn = document.getElementById('nextBtn');
+    const loadingOverlay = document.getElementById('loadingOverlay');
+
+    // WebRTC Setup
+    const socket = io();
+    let peerConnection;
+    const config = { iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun2.l.google.com:19302' }
+    ] };
+
+    socket.on('connect', () => { 
+        addLog("Socket connected. Joining room: " + STUDENT_ID);
+        socket.emit('join_rt_room', { room: STUDENT_ID }); 
+    });
+
+    socket.on('offer', async (data) => {
+        addLog("Offer received from mobile. Creating Answer...");
+        peerConnection = new RTCPeerConnection(config);
+        
+        peerConnection.ontrack = event => {
+            addLog("Media track received!");
+            secVideo.srcObject = event.streams[0];
+            connStatus.textContent = '● CONNECTED';
+            connStatus.style.color = 'var(--accent2)';
+            statusDesc.textContent = 'Relay active. Please proceed.';
+            loadingOverlay.style.display = 'none';
+            nextStepDiv.style.display = 'block';
+        };
+
+        peerConnection.onicecandidate = event => {
+            if (event.candidate) {
+                socket.emit('ice_candidate', { candidate: event.candidate, room: STUDENT_ID });
+            }
+        };
+
+        try {
+            await peerConnection.setRemoteDescription(new RTCSessionDescription(data.offer));
+            const answer = await peerConnection.createAnswer();
+            await peerConnection.setLocalDescription(answer);
+            socket.emit('answer', { answer: answer, room: STUDENT_ID });
+            addLog("Answer sent! Waiting for P2P connection...");
+        } catch (e) { 
+            addLog("Handshake error: " + e.message);
+            statusDesc.innerHTML = `<span style="color:var(--danger)">Handshake Failed.</span><br>Ensure your phone is on the same network and you've accepted the SSL certificate.`;
+        }
+    });
+
+    peerConnection && (peerConnection.onconnectionstatechange = () => {
+        addLog(`Connection State: ${peerConnection.connectionState}`);
+        if (peerConnection.connectionState === 'failed') {
+            statusDesc.innerHTML = `<span style="color:var(--danger)">Connection Failed.</span> Try refreshing both pages.`;
+        }
+    });
+
+    socket.on('ice_candidate', async (data) => {
+        if (peerConnection && peerConnection.remoteDescription) {
+            try { await peerConnection.addIceCandidate(new RTCIceCandidate(data.candidate)); } 
+            catch (e) { console.error(e); }
+        }
+    });
+
+    nextBtn.addEventListener('click', async () => {
+        try {
+            await fetch('/api/verify_mobile', { method: 'POST' });
+            window.location.href = '/system_prep';
+        } catch(e) { alert('Error proceeding'); }
+    });
+</script>
+{% endblock %}

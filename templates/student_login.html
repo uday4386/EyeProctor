@@ -1,0 +1,79 @@
+{% extends 'base.html' %}
+{% block title %}Student Login — EYEPROCTOR{% endblock %}
+
+{% block content %}
+<div style="max-width:440px;margin:5rem auto;">
+  <div style="text-align:center;margin-bottom:2rem;">
+    <div style="font-family:var(--font-mono);font-size:2.5rem;color:var(--accent);">⬡</div>
+    <h2 style="font-family:var(--font-mono);font-size:1.2rem;letter-spacing:4px;text-transform:uppercase;margin-top:0.5rem;">
+      EYEPROCTOR <span class="accent">STUDENT</span>
+    </h2>
+    <p style="color:var(--text-dim);font-size:0.85rem;margin-top:0.5rem;">Enter your registered Student ID to begin the exam.</p>
+  </div>
+
+  <div class="card">
+    <div class="card-title">🔐 Authentication</div>
+    <div class="form-group">
+      <label class="form-label">Student ID</label>
+      <input type="text" id="studentId" class="form-input" placeholder="e.g. STU001" autofocus />
+    </div>
+
+    <div id="alertBox" style="display:none;" class="alert"></div>
+
+    <button class="btn btn-primary mt-2" id="loginBtn" style="width:100%;">
+      Enter Exam Room
+    </button>
+
+    <div style="text-align:center;margin-top:1.5rem;">
+      <span style="font-size:0.8rem;color:var(--text-dim);">Not registered yet? </span>
+      <a href="{{ url_for('register') }}" style="color:var(--accent);font-family:var(--font-mono);font-size:0.8rem;">Register here →</a>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const loginBtn = document.getElementById('loginBtn');
+  const alertBox = document.getElementById('alertBox');
+
+  loginBtn.addEventListener('click', async () => {
+    const sid = document.getElementById('studentId').value.trim();
+    if (!sid) { showAlert('Please enter your Student ID.', 'danger'); return; }
+
+    loginBtn.disabled = true;
+    loginBtn.textContent = 'Verifying...';
+
+    try {
+      const res  = await fetch('/student_login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ student_id: sid })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showAlert(`Welcome, ${data.name}! Redirecting to verification...`, 'success');
+        setTimeout(() => { window.location.href = '/verify_face'; }, 1500);
+      } else {
+        showAlert(data.message, 'danger');
+        loginBtn.disabled = false;
+        loginBtn.textContent = 'Enter Exam Room';
+      }
+    } catch(e) {
+      showAlert('Server error.', 'danger');
+      loginBtn.disabled = false;
+      loginBtn.textContent = 'Enter Exam Room';
+    }
+  });
+
+  document.getElementById('studentId').addEventListener('keydown', e => {
+    if (e.key === 'Enter') loginBtn.click();
+  });
+
+  function showAlert(msg, type) {
+    alertBox.className = `alert alert-${type}`;
+    alertBox.textContent = msg;
+    alertBox.style.display = 'block';
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+new_venv/
+p_venv/
+pip-log.txt
+pip-delete-this-directory.txt
+.tox/
+.coverage
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+.hypothesis/
+.pytest_cache/
+
+# Project Specific
+data/
+models/*.pkl
+models/*.yml
+models/*.pb
+models/*.pbtxt
+models/*.dat
+
+# Environment
+.env
+.flaskenv
+
+# OS
+.DS_Store
+Thumbs.db

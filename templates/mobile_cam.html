@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mobile Camera Relay — EYEPROCTOR</title>
+    <style>
+        body { margin: 0; padding: 0; background: #000; color: #fff; font-family: monospace; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; overflow: hidden; }
+        video { width: 100%; height: 100%; object-fit: cover; }
+        .overlay { position: absolute; bottom: 20px; text-align: center; background: rgba(0,0,0,0.6); padding: 10px; border-radius: 8px; z-index: 10; width: 90%; }
+        button { padding: 12px 24px; font-size: 16px; font-family: monospace; background: #00ffcc; color: #000; border: none; border-radius: 4px; font-weight: bold; cursor: pointer; margin: 5px; }
+        .btn-outline { background: transparent; color: #00ffcc; border: 2px solid #00ffcc; }
+        .btn-danger { background: #ff4444; color: #fff; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+</head>
+<body>
+    <video id="localVideo" autoplay playsinline muted></video>
+    
+    <div class="overlay">
+        <div id="connStatus" style="font-size: 10px; color: #aaa; margin-bottom: 5px;">Socket: Disconnected</div>
+        <h3 id="statusText" style="margin: 0 0 10px 0; color:#00ffcc;">Connecting...</h3>
+        <p id="helpText" style="font-size: 13px; color: #ffcc00; margin: 10px 0; display: none; line-height: 1.4; border: 1px dashed #ffcc00; padding: 8px;">
+            ⚠️ <b>HTTPS Required</b><br>
+            If camera fails, ensure you are on <b id="httpsLink">HTTPS</b>. If you see a "Security Warning", click <b>Advanced</b> -> <b>Proceed (Unsafe)</b>.
+        </p>
+        <button id="startBtn">Start Relay</button>
+        <div id="activeControls" style="display:none;">
+            <button id="flipBtn" class="btn-outline">Flip Camera</button>
+            <button id="stopBtn" class="btn-danger">Stop Relay</button>
+        </div>
+    </div>
+
+    <script>
+        const studentId = "{{ student_id }}";
+        const socket = io({
+            reconnection: true,
+            reconnectionAttempts: 10,
+            reconnectionDelay: 1000,
+            timeout: 20000
+        });
+        const localVideo = document.getElementById('localVideo');
+        const startBtn = document.getElementById('startBtn');
+        const flipBtn = document.getElementById('flipBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const activeControls = document.getElementById('activeControls');
+        const statusText = document.getElementById('statusText');
+        const connStatus = document.getElementById('connStatus');
+        const helpText = document.getElementById('helpText');
+        
+        let localStream;
+        let peerConnection;
+        let currentFacingMode = 'environment';
+        const config = { iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+            { urls: 'stun:stun2.l.google.com:19302' }
+        ] };
+        let iceCandidateQueue = [];
+
+        // Prevent screen sleep if possible (hacky way)
+        let stayAwakeInterval;
+        function preventSleep() {
+            if (stayAwakeInterval) clearInterval(stayAwakeInterval);
+            stayAwakeInterval = setInterval(() => {
+                window.location.hash = Math.random();
+            }, 10000);
+        }
+
+        socket.on('connect', () => {
+            connStatus.textContent = "Socket: Connected";
+            connStatus.style.color = "#00ffcc";
+            socket.emit('join_rt_room', { room: studentId });
+            console.log("Joined RT Room:", studentId);
+            
+            // If we already have a stream but lost connection, re-initiate
+            if (localStream && !peerConnection) {
+                initiatePeerConnection();
+            }
+        });
+
+        socket.on('connect_error', (err) => {
+            connStatus.textContent = "Socket Error: " + err.message;
+            connStatus.style.color = "red";
+            helpText.style.display = "block";
+        });
+
+        socket.on('disconnect', () => {
+            connStatus.textContent = "Socket: Disconnected (Reconnecting...)";
+            connStatus.style.color = "yellow";
+        });
+
+        async function initiatePeerConnection() {
+            if (!localStream) return;
+            statusText.textContent = "Establishing Secure Link...";
+            
+            if (peerConnection) peerConnection.close();
+            peerConnection = new RTCPeerConnection(config);
+            
+            localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+
+            peerConnection.onicecandidate = event => {
+                if (event.candidate) {
+                    socket.emit('ice_candidate', { candidate: event.candidate, room: studentId });
+                }
+            };
+            
+            peerConnection.onconnectionstatechange = () => {
+                console.log("ICE Connection State:", peerConnection.iceConnectionState);
+                if (peerConnection.iceConnectionState === 'disconnected' || peerConnection.iceConnectionState === 'failed') {
+                    statusText.textContent = "Retrying Connection...";
+                    setTimeout(initiatePeerConnection, 3000);
+                }
+            };
+
+            try {
+                const offer = await peerConnection.createOffer();
+                await peerConnection.setLocalDescription(offer);
+                socket.emit('offer', { offer: offer, room: studentId });
+            } catch (e) { console.error("Offer Error:", e); }
+        }
+
+        startBtn.addEventListener('click', async () => {
+            try {
+                statusText.textContent = "Accessing Camera...";
+                localStream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { facingMode: currentFacingMode, width: { ideal: 640 }, height: { ideal: 480 } }, 
+                    audio: false 
+                });
+                localVideo.srcObject = localStream;
+                startBtn.style.display = 'none';
+                activeControls.style.display = 'block';
+                
+                initiatePeerConnection();
+                preventSleep();
+
+            } catch (err) {
+                statusText.textContent = "Camera Access Blocked";
+                statusText.style.color = "red";
+                helpText.style.display = "block";
+                console.error(err);
+                
+                if (window.location.protocol !== 'https:') {
+                    statusText.textContent = "Security Error: HTTPS Required";
+                    document.getElementById('httpsLink').style.textDecoration = 'underline';
+                }
+                
+                startBtn.style.display = 'inline-block';
+                startBtn.textContent = "Retry Access";
+            }
+        });
+
+        flipBtn.addEventListener('click', async () => {
+            if (localStream) {
+                localStream.getTracks().forEach(track => track.stop());
+            }
+            currentFacingMode = (currentFacingMode === 'environment') ? 'user' : 'environment';
+            startBtn.click(); // Re-trigger stream capture
+        });
+
+        stopBtn.addEventListener('click', () => {
+            if (stayAwakeInterval) clearInterval(stayAwakeInterval);
+            if (localStream) {
+                localStream.getTracks().forEach(track => track.stop());
+                localVideo.srcObject = null;
+                localStream = null;
+            }
+            if (peerConnection) {
+                peerConnection.close();
+                peerConnection = null;
+            }
+            activeControls.style.display = 'none';
+            startBtn.style.display = 'inline-block';
+            statusText.textContent = "Relay Stopped.";
+            statusText.style.color = "#aaa";
+        });
+
+        socket.on('proctoring_stopped', () => {
+            console.log("Proctoring stopped by exam room.");
+            statusText.textContent = "Proctoring Terminated.";
+            statusText.style.color = "yellow";
+            stopBtn.click(); // Trigger local cleanup
+        });
+
+        // Signaling Loop
+        setInterval(() => {
+            if (socket.connected) {
+                socket.emit('join_rt_room', { room: studentId });
+            }
+        }, 5000);
+
+        // Re-handshake when a new peer (e.g. the exam page) joins the room
+        socket.on('peer_joined', (data) => {
+            console.log("New peer joined room. Re-initiating handshake...");
+            if (localStream) {
+                initiatePeerConnection();
+            }
+        });
+
+        socket.on('answer', async (data) => {
+            console.log("Answer received from desktop. Establishing P2P...");
+            statusText.textContent = "Relay Connected!";
+            statusText.style.color = "#00ffcc";
+            try {
+                if (peerConnection) { // Added back the peerConnection check for safety
+                    await peerConnection.setRemoteDescription(new RTCSessionDescription(data.answer));
+                    iceCandidateQueue.forEach(async candidate => {
+                        await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+                    });
+                    iceCandidateQueue = [];
+                }
+            } catch (e) {
+                console.error("Answer error:", e);
+                statusText.textContent = "Handshake Error";
+            }
+        });
+
+        socket.on('ice_candidate', async (data) => {
+            if (peerConnection && peerConnection.remoteDescription) {
+                try {
+                    await peerConnection.addIceCandidate(new RTCIceCandidate(data.candidate));
+                } catch (e) { console.error('Error adding received ice candidate', e); }
+            } else {
+                iceCandidateQueue.push(data.candidate);
+            }
+        });
+    </script>
+</body>
+</html>

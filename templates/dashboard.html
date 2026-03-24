@@ -1,0 +1,278 @@
+{% extends 'base.html' %}
+{% block title %}Admin Dashboard — EYEPROCTOR{% endblock %}
+
+{% block content %}
+<div style="max-width:1200px;margin:0 auto;">
+
+  <div class="flex-between mb-2">
+    <div>
+      <div style="font-family:var(--font-mono);font-size:0.72rem;letter-spacing:3px;color:var(--text-dim);text-transform:uppercase;">Admin Panel</div>
+      <h2 style="font-family:var(--font-mono);font-size:1.4rem;letter-spacing:3px;text-transform:uppercase;">
+        PROCTOR <span class="accent">DASHBOARD</span>
+      </h2>
+    </div>
+    <div style="display:flex;gap:0.75rem;align-items:center;">
+      <button class="btn btn-danger" style="padding:0.5rem 1.25rem;font-size:0.75rem;" onclick="clearViolations()">Clear Logs</button>
+      <a href="{{ url_for('admin_logout') }}" class="btn btn-outline" style="padding:0.5rem 1.25rem;font-size:0.75rem;">Logout</a>
+    </div>
+  </div>
+
+  <!-- Stats Row -->
+  <div class="grid-4 mb-2">
+    <div class="stat-card">
+      <div class="stat-value">{{ total_students }}</div>
+      <div class="stat-label">Registered Students</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" style="color:var(--danger);">{{ total_violations }}</div>
+      <div class="stat-label">Total Violations</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value">{{ violations | selectattr('violations') | list | length }}</div>
+      <div class="stat-label">Flagged Sessions</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" style="color:var(--accent2);" id="liveCount">—</div>
+      <div class="stat-label">Live Feeds</div>
+    </div>
+  </div>
+
+  <!-- Students + Violation Breakdown -->
+  <div class="grid-2 mb-2">
+    <!-- Registered Students -->
+    <div class="card">
+      <div class="card-title">👥 Registered Students (Click to Filter)</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Student ID</th>
+              <th>Name</th>
+              <th>Violations</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for sid, info in students.items() %}
+            <tr style="cursor:pointer;" onclick="filterByStudent('{{ sid }}', '{{ info.name }}')" class="student-row" id="row-{{ sid }}">
+              <td><span class="accent">{{ sid }}</span></td>
+              <td>{{ info.name }}</td>
+              <td>
+                {% set v_count = violations | selectattr('student_id', 'equalto', sid) | list | length %}
+                <span class="badge {{ 'badge-danger' if v_count > 0 else 'badge-ok' }}">{{ v_count }}</span>
+              </td>
+              <td><button class="btn btn-outline" style="padding:2px 8px; font-size:10px;">View Logs</button></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="3" style="color:var(--text-dim);text-align:center;">No students registered yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Violation analytics -->
+    <div class="card">
+      <div class="card-title">📈 System Analytics</div>
+      <div style="display:flex; flex-direction:column; gap:1.5rem;">
+        <div style="height:200px;">
+          <canvas id="typeChart"></canvas>
+        </div>
+        <div style="height:200px;">
+          <canvas id="trendChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Violation Log Table -->
+  <div class="card">
+    <div class="flex-between" style="margin-bottom:1rem;">
+      <div id="logTitle" class="card-title" style="margin-bottom:0;">⚠ Violation Log (Last 100)</div>
+      <div style="display:flex; gap:10px;">
+          <a id="exportBtn" href="#" class="btn btn-success" style="display:none; padding:0.3rem 1rem; font-size:0.72rem;">📥 Export PDF</a>
+          <button id="clearFilterBtn" class="btn btn-outline" style="display:none; padding:0.3rem 1rem; font-size:0.72rem;" onclick="clearFilter()">✕ Show All</button>
+          <button class="btn btn-outline" style="padding:0.3rem 1rem;font-size:0.72rem;" onclick="refreshLog()">↻ Refresh</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table id="violTable">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Timestamp</th>
+            <th>Student ID</th>
+            <th>Student Name</th>
+            <th>Violations</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for entry in violations | reverse %}
+          <tr class="violation-record" data-sid="{{ entry.student_id }}">
+            <td style="color:var(--text-dim);">{{ loop.index }}</td>
+            <td style="color:var(--text-dim);">{{ entry.timestamp }}</td>
+            <td><span class="accent">{{ entry.student_id }}</span></td>
+            <td>{{ entry.student_name }}</td>
+            <td>
+              {% for v in entry.violations %}
+                <span class="badge badge-danger" style="margin-right:4px;margin-bottom:2px;">{{ v.msg }}</span>
+              {% endfor %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" style="text-align:center;color:var(--text-dim);">No violations recorded.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<style>
+.student-row:hover td { background: rgba(0,229,255,0.1); }
+.student-row.active td { background: rgba(0,255,136,0.1); border-left: 3px solid var(--accent2); }
+</style>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+  let currentFilter = null;
+  const violationsData = {{ violations | tojson }};
+  
+  // 1. Data Processing for Charts
+  function processAnalytics(data) {
+      const counts = {};
+      const timeline = {};
+      
+      data.forEach(entry => {
+          // Type counts
+          entry.violations.forEach(v => {
+              counts[v.code] = (counts[v.code] || 0) + 1;
+          });
+          
+          // Timeline (by hour)
+          const date = new Date(entry.timestamp);
+          const hour = date.getHours() + ":00";
+          timeline[hour] = (timeline[hour] || 0) + entry.violations.length;
+      });
+      
+      return { counts, timeline };
+  }
+
+  const { counts, timeline } = processAnalytics(violationsData);
+  
+  // Sort timeline keys chronologically
+  const sortedTimelineKeys = Object.keys(timeline).sort((a, b) => {
+      const [ha] = a.split(':').map(Number);
+      const [hb] = b.split(':').map(Number);
+      return ha - hb;
+  });
+  const sortedTimelineValues = sortedTimelineKeys.map(k => timeline[k]);
+
+  // 2. Type Chart (Bar)
+  const typeCtx = document.getElementById('typeChart').getContext('2d');
+  new Chart(typeCtx, {
+      type: 'bar',
+      data: {
+          labels: Object.keys(counts),
+          datasets: [{
+              label: 'Violation Instances',
+              data: Object.values(counts),
+              backgroundColor: 'rgba(0, 229, 255, 0.4)',
+              borderColor: 'rgba(0, 229, 255, 1)',
+              borderWidth: 1
+          }]
+      },
+      options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { 
+              x: { grid: { color: 'rgba(255,255,255,0.1)' }, ticks: { color: '#aaa' } },
+              y: { grid: { display: false }, ticks: { color: '#aaa' } }
+          }
+      }
+  });
+
+  // 3. Trend Chart (Line)
+  const trendCtx = document.getElementById('trendChart').getContext('2d');
+  new Chart(trendCtx, {
+      type: 'line',
+      data: {
+          labels: sortedTimelineKeys,
+          datasets: [{
+              label: 'Anomaly Trend',
+              data: sortedTimelineValues,
+              borderColor: 'rgba(5, 255, 160, 1)',
+              backgroundColor: 'rgba(5, 255, 160, 0.1)',
+              fill: true,
+              tension: 0.4
+          }]
+      },
+      options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+              x: { grid: { display: false }, ticks: { color: '#aaa' } },
+              y: { grid: { color: 'rgba(255,255,255,0.1)' }, ticks: { color: '#aaa' }, beginAtZero: true }
+          }
+      }
+  });
+
+  function filterByStudent(sid, name) {
+      currentFilter = sid;
+      const rows = document.querySelectorAll('.violation-record');
+      rows.forEach(row => {
+          if (row.getAttribute('data-sid') === sid) {
+              row.style.display = '';
+          } else {
+              row.style.display = 'none';
+          }
+      });
+
+      // Highlight active student
+      document.querySelectorAll('.student-row').forEach(r => r.classList.remove('active'));
+      document.getElementById('row-' + sid).classList.add('active');
+
+      // Update UI
+      document.getElementById('logTitle').textContent = `⚠ Violations for ${name} (${sid})`;
+      document.getElementById('clearFilterBtn').style.display = 'inline-flex';
+      
+      const exportBtn = document.getElementById('exportBtn');
+      exportBtn.href = `/admin/export_violations/${sid}`;
+      exportBtn.style.display = 'inline-flex';
+  }
+
+  function clearFilter() {
+      currentFilter = null;
+      document.querySelectorAll('.violation-record').forEach(row => row.style.display = '');
+      document.querySelectorAll('.student-row').forEach(r => r.classList.remove('active'));
+      
+      document.getElementById('logTitle').textContent = '⚠ Violation Log (Last 100)';
+      document.getElementById('clearFilterBtn').style.display = 'none';
+      document.getElementById('exportBtn').style.display = 'none';
+  }
+
+  async function clearViolations() {
+    if (!confirm('Clear all violation logs? This cannot be undone.')) return;
+    const res = await fetch('/api/clear_violations', { method: 'POST' });
+    const data = await res.json();
+    if (data.success) { location.reload(); }
+  }
+
+  async function refreshLog() {
+    const res  = await fetch('/api/violations');
+    const data = await res.json();
+    document.getElementById('liveCount').textContent = data.length;
+    // If not filtered, we might want to update the table, 
+    // but for now, simple reload or manual refresh is fine.
+  }
+
+  setInterval(refreshLog, 10000);
+  refreshLog();
+</script>
+{% endblock %}
